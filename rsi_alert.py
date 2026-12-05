@@ -27,6 +27,15 @@ def get_rsi(symbol, interval):
     closes = pd.Series([float(k[4]) for k in data[:-1]])
     return rsi(closes).iloc[-1], closes.iloc[-1]
 
+def get_live_price(symbol):
+    r = requests.get(
+        "https://data-api.binance.vision/api/v3/ticker/price",
+        params={"symbol": symbol},
+        timeout=15,
+    )
+    r.raise_for_status()
+    return float(r.json()["price"])
+
 def notify(text):
     requests.post(
         f"https://api.telegram.org/bot{TOKEN}/sendMessage",
@@ -45,16 +54,21 @@ def main():
         for interval in INTERVALS:
             key = f"{sym}|{interval}"
             try:
-                value, price = get_rsi(sym, interval)
+                value, close_price = get_rsi(sym, interval)
             except Exception as e:
                 print(f"{sym} {interval} hata: {e}")
                 continue
             current, previous = zone(value), state.get(key, "neutral")
             if current != previous:
+                try:
+                    live = get_live_price(sym)
+                except Exception:
+                    live = "alınamadı"
+                prices = f"Anlık fiyat: {live}\nMum kapanışı ({interval}): {close_price}"
                 if current == "overbought":
-                    notify(f"🔴 {sym} [{interval}] aşırı alım bölgesinde\nRSI({PERIOD}): {value:.1f}\nFiyat: {price}")
+                    notify(f"🔴 {sym} [{interval}] aşırı alım bölgesinde\nRSI({PERIOD}): {value:.1f}\n{prices}")
                 elif current == "oversold":
-                    notify(f"🟢 {sym} [{interval}] aşırı satım bölgesinde\nRSI({PERIOD}): {value:.1f}\nFiyat: {price}")
+                    notify(f"🟢 {sym} [{interval}] aşırı satım bölgesinde\nRSI({PERIOD}): {value:.1f}\n{prices}")
                 state[key] = current
             print(f"{sym} {interval}: RSI {value:.1f} ({current})")
     json.dump(state, open(STATE_FILE, "w"))
