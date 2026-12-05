@@ -4,7 +4,7 @@ TOKEN = os.environ["TELEGRAM_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "AVAXUSDT"]
-INTERVAL = "1h"        # 15m, 1h, 4h, 1d
+INTERVALS = ["1h", "1d"]
 PERIOD = 14
 OVERBOUGHT, OVERSOLD = 70, 30
 STATE_FILE = "state.json"
@@ -15,10 +15,10 @@ def rsi(closes, period=PERIOD):
     loss = (-delta.clip(upper=0)).ewm(alpha=1/period, adjust=False).mean()
     return 100 - 100 / (1 + gain / loss)
 
-def get_rsi(symbol):
+def get_rsi(symbol, interval):
     r = requests.get(
         "https://data-api.binance.vision/api/v3/klines",
-        params={"symbol": symbol, "interval": INTERVAL, "limit": 200},
+        params={"symbol": symbol, "interval": interval, "limit": 200},
         timeout=15,
     )
     r.raise_for_status()
@@ -42,19 +42,21 @@ def zone(value):
 def main():
     state = json.load(open(STATE_FILE)) if os.path.exists(STATE_FILE) else {}
     for sym in SYMBOLS:
-        try:
-            value, price = get_rsi(sym)
-        except Exception as e:
-            print(f"{sym} hata: {e}")
-            continue
-        current, previous = zone(value), state.get(sym, "neutral")
-        if current != previous:
-            if current == "overbought":
-                notify(f"🔴 {sym} aşırı alım bölgesinde\nRSI({PERIOD}, {INTERVAL}): {value:.1f}\nFiyat: {price}")
-            elif current == "oversold":
-                notify(f"🟢 {sym} aşırı satım bölgesinde\nRSI({PERIOD}, {INTERVAL}): {value:.1f}\nFiyat: {price}")
-            state[sym] = current
-        print(f"{sym}: RSI {value:.1f} ({current})")
+        for interval in INTERVALS:
+            key = f"{sym}|{interval}"
+            try:
+                value, price = get_rsi(sym, interval)
+            except Exception as e:
+                print(f"{sym} {interval} hata: {e}")
+                continue
+            current, previous = zone(value), state.get(key, "neutral")
+            if current != previous:
+                if current == "overbought":
+                    notify(f"🔴 {sym} [{interval}] aşırı alım bölgesinde\nRSI({PERIOD}): {value:.1f}\nFiyat: {price}")
+                elif current == "oversold":
+                    notify(f"🟢 {sym} [{interval}] aşırı satım bölgesinde\nRSI({PERIOD}): {value:.1f}\nFiyat: {price}")
+                state[key] = current
+            print(f"{sym} {interval}: RSI {value:.1f} ({current})")
     json.dump(state, open(STATE_FILE, "w"))
 
 if __name__ == "__main__":
